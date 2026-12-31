@@ -14,7 +14,7 @@ export async function saveDraft(form: FormData) {
   if (!(await ownerOk()) || !db) return;
   const id = String(form.get('id') || ''); const values = { client_name: String(form.get('client_name') || '').trim(), project_name: String(form.get('project_name') || '').trim(), title: String(form.get('title') || '').trim(), deliverable_description: String(form.get('deliverable_description') || '').trim(), deliverables: lines(form.get('deliverables')), price_amount: Number(form.get('price_amount') || 0), currency: String(form.get('currency') || 'INR'), revision_rounds: Number(form.get('revision_rounds') || 0), due_date: String(form.get('due_date') || '') || null, exclusions: lines(form.get('exclusions')), notes: String(form.get('notes') || '').trim() };
   if (id) await db.from('approval_requests').update(values).eq('id', id).eq('workspace_id', workspaceId);
-  else { const { data } = await db.from('approval_requests').insert({ ...values, workspace_id: workspaceId, status: 'draft' }).select('id').single(); if (data?.id) { await db.from('approval_events').insert({ request_id:data.id, workspace_id:workspaceId, event_type:'created' }); redirect(`/dashboard/${data.id}`); } }
+  else { const { data } = await db.from('approval_requests').insert({ ...values, workspace_id: workspaceId, status: 'draft' }).select('id').single(); if (data?.id) redirect(`/dashboard/${data.id}`); }
   redirect(`/dashboard/${id}`);
 }
 export async function publishRequest(form: FormData) {

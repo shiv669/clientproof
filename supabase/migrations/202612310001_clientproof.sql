@@ -27,8 +27,12 @@ create table if not exists public.approval_revisions (
   review_token_hash text not null unique,
   created_at timestamptz not null default now(), unique(request_id, revision_number)
 );
+create unique index if not exists approval_requests_id_workspace_idx on public.approval_requests(id,workspace_id);
+create unique index if not exists approval_revisions_id_request_workspace_idx on public.approval_revisions(id,request_id,workspace_id);
+alter table public.approval_revisions drop constraint if exists approval_revisions_request_workspace_fk;
+alter table public.approval_revisions add constraint approval_revisions_request_workspace_fk foreign key(request_id,workspace_id) references public.approval_requests(id,workspace_id) on delete cascade;
 alter table public.approval_requests drop constraint if exists approval_requests_current_revision_fk;
-alter table public.approval_requests add constraint approval_requests_current_revision_fk foreign key(current_revision_id) references public.approval_revisions(id) deferrable initially deferred;
+alter table public.approval_requests add constraint approval_requests_current_revision_fk foreign key(current_revision_id,id,workspace_id) references public.approval_revisions(id,request_id,workspace_id) deferrable initially deferred;
 
 create table if not exists public.approval_events (
   id uuid primary key default gen_random_uuid(),
@@ -40,6 +44,10 @@ create table if not exists public.approval_events (
   created_at timestamptz not null default now(),
   check(event_type <> 'changes_requested' or length(trim(coalesce(comment,''))) > 0)
 );
+alter table public.approval_events drop constraint if exists approval_events_request_workspace_fk;
+alter table public.approval_events add constraint approval_events_request_workspace_fk foreign key(request_id,workspace_id) references public.approval_requests(id,workspace_id) on delete cascade;
+alter table public.approval_events drop constraint if exists approval_events_revision_owner_fk;
+alter table public.approval_events add constraint approval_events_revision_owner_fk foreign key(revision_id,request_id,workspace_id) references public.approval_revisions(id,request_id,workspace_id);
 
 create index if not exists approval_requests_workspace_updated_idx on public.approval_requests(workspace_id, updated_at desc);
 create index if not exists approval_revisions_request_idx on public.approval_revisions(request_id, revision_number);
@@ -50,6 +58,10 @@ create or replace function public.clientproof_touch_updated_at() returns trigger
 begin new.updated_at = now(); return new; end $$;
 drop trigger if exists approval_requests_touch on public.approval_requests;
 create trigger approval_requests_touch before update on public.approval_requests for each row execute function public.clientproof_touch_updated_at();
+create or replace function public.clientproof_record_creation() returns trigger language plpgsql as $$
+begin insert into public.approval_events(request_id,workspace_id,event_type) values(new.id,new.workspace_id,'created'); return new; end $$;
+drop trigger if exists approval_requests_record_creation on public.approval_requests;
+create trigger approval_requests_record_creation after insert on public.approval_requests for each row execute function public.clientproof_record_creation();
 
 create or replace function public.clientproof_immutable_revision() returns trigger language plpgsql as $$
 begin raise exception 'Published approval revisions are immutable'; end $$;

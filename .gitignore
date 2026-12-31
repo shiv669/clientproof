@@ -2,6 +2,7 @@ node_modules
 .npm-cache
 .next-swc-cache
 *.tsbuildinfo
+supabase/.temp/
 .next
 out
 .vercel
