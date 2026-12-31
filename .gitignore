@@ -1,0 +1,10 @@
+node_modules
+.npm-cache
+.next-swc-cache
+*.tsbuildinfo
+.next
+out
+.vercel
+.env*
+!.env.example
+npm-debug.log*
