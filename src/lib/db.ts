@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.SUPABASE_URL;
-const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const key = process.env.SUPABASE_SECRET_KEY;
 export const db = url && key ? createClient(url, key, { auth: { persistSession: false } }) : null;
 export const workspaceId = process.env.WORKSPACE_ID || '';
