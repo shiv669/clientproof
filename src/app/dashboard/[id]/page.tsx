@@ -21,7 +21,7 @@ export default async function Editor({ params, searchParams }: { params:Promise<
   let request = blank;
   let revisions:Array<{id:string;revision_number:number;created_at:string;snapshot:Record<string,unknown>}> = [];
   if (!isNew) {
-    const { data } = await db.from('approval_requests').select('*').eq('id',id).eq('workspace_id',workspaceId).single();
+    const { data } = await db.from('approval_requests').select('id,client_name,project_name,title,deliverable_description,deliverables,price_amount,currency,revision_rounds,due_date,exclusions,notes,status,current_revision').eq('id',id).eq('workspace_id',workspaceId).single();
     if (!data) notFound();
     request = data as RequestRow;
     const result = await db.from('approval_revisions').select('id,revision_number,created_at,snapshot').eq('request_id',id).eq('workspace_id',workspaceId).order('revision_number',{ascending:false});

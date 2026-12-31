@@ -19,7 +19,7 @@ export async function saveDraft(form: FormData) {
 }
 export async function publishRequest(form: FormData) {
   if (!(await ownerOk()) || !db) return;
-  const id = String(form.get('id') || ''); const { data: request } = await db.from('approval_requests').select('*').eq('id', id).eq('workspace_id', workspaceId).single();
+  const id = String(form.get('id') || ''); const { data: request } = await db.from('approval_requests').select('client_name,project_name,title,deliverables').eq('id', id).eq('workspace_id', workspaceId).single();
   if (!request || !request.client_name || !request.project_name || !request.title || !request.deliverables?.length) redirect(`/dashboard/${id}?error=empty`);
   const token = randomBytes(32).toString('base64url');
   const { data, error } = await db.rpc('clientproof_publish_request', { p_request_id:id, p_workspace_id:workspaceId, p_token_hash:createHash('sha256').update(token).digest('hex') });
