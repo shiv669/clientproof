@@ -6,6 +6,7 @@ import { reviewSessionOk, tokenHash } from '@/lib/review-access';
 import { decide, verifyReviewCode } from '@/app/actions';
 
 export const dynamic = 'force-dynamic';
+export const fetchCache = 'force-no-store';
 
 function AccessMessage({title,detail}:{title:string;detail:string}) {
   return <main className="review-screen"><div className="review-brand"><Link href="/" className="brand"><span className="brand-mark"><FileCheck2 size={15}/></span>clientproof</Link></div><section className="review-paper"><div className="review-error-mark">!</div><h1>{title}</h1><p>{detail}</p></section></main>;
@@ -17,7 +18,7 @@ export default async function Review({params,searchParams}:{params:Promise<{toke
   const {token}=await params;
   const query=await searchParams;
   if (token==='invalid' || !db) return <AccessMessage title="This review link is unavailable." detail="Contact your video editor for the current link."/>;
-  const {data:request}=await db.from('approval_requests').select('id,workspace_id,current_revision_id,status,review_code_hash,review_expires_at,review_revoked_at,review_access_version').eq('review_token_hash',tokenHash(token)).single();
+  const {data:request}=await db.from('approval_requests').select('id,workspace_id,current_revision_id,status,review_code_hash,review_expires_at,review_revoked_at,review_access_version').or(`review_token_hash.eq.${tokenHash(token)},review_secondary_token_hash.eq.${tokenHash(token)}`).single();
   if (!request || !request.current_revision_id) return <AccessMessage title="This review link is unavailable." detail="Contact your video editor for the current link."/>;
   if (!request.review_code_hash) return <AccessMessage title="Review access has not been enabled." detail="Ask your video editor to issue an access code and a new review link."/>;
   if (request.review_revoked_at) return <AccessMessage title="This review link was revoked." detail="Ask your video editor for a replacement link and access code."/>;

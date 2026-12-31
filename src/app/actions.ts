@@ -31,7 +31,7 @@ export async function publishRequest(_previous: ReviewActionState, form: FormDat
   const credential = firstPublication ? newAccessCode() : null;
   const token = reviewToken(id);
   const revisionHash = firstPublication ? tokenHash(token) : tokenHash(randomBytes(32).toString('base64url'));
-  const { data, error } = await db.rpc('clientproof_publish_secure', { p_request_id:id, p_workspace_id:workspaceId, p_token_hash:revisionHash, p_code_hash:credential?.hash || null });
+  const { data, error } = await db.rpc('clientproof_publish_request_v2', { p_request_id:id, p_workspace_id:workspaceId, p_token_hash:revisionHash, p_code_hash:credential?.hash || null });
   if (error || !data) return {error:'Could not publish this version. Check that the review access migration is applied.'};
   revalidatePath(`/dashboard/${id}`);
   return {code:credential?.code,link:`${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/review/${token}`,expiresAt:data.expires_at,versionNumber:data.revision_number,message:`Version ${data.revision_number} is published.`};
@@ -65,7 +65,7 @@ export async function verifyReviewCode(form: FormData) {
   if (!db) redirect('/review/invalid');
   const token = String(form.get('token') || '');
   const code = String(form.get('code') || '');
-  const { data: request } = await db.from('approval_requests').select('id,workspace_id,review_code_hash,review_expires_at,review_revoked_at,review_access_version,current_revision_id').eq('review_token_hash',tokenHash(token)).single();
+  const { data: request } = await db.from('approval_requests').select('id,workspace_id,review_code_hash,review_expires_at,review_revoked_at,review_access_version,current_revision_id').or(`review_token_hash.eq.${tokenHash(token)},review_secondary_token_hash.eq.${tokenHash(token)}`).single();
   if (!request || !request.current_revision_id || !request.review_code_hash || request.review_revoked_at || !request.review_expires_at || new Date(request.review_expires_at).getTime() <= Date.now()) redirect('/review/invalid');
   const recent = new Date(Date.now()-15*60*1000).toISOString();
   const attempts = await db.from('review_access_attempts').select('id',{count:'exact',head:true}).eq('request_id',request.id).eq('workspace_id',request.workspace_id).eq('succeeded',false).gte('created_at',recent);
@@ -80,9 +80,9 @@ export async function verifyReviewCode(form: FormData) {
 export async function decide(form: FormData) {
   if (!db) redirect('/'); const token=String(form.get('token')||''); const revision=String(form.get('revision')||''); const kind=String(form.get('decision')||''); const comment=String(form.get('comment')||'').trim();
   if (!token || !revision || !['approved','changes_requested'].includes(kind) || (kind==='changes_requested'&&!comment) || comment.length>5000) redirect('/review/invalid');
-  const { data: req }=await db.from('approval_requests').select('id,current_revision_id,review_code_hash,review_expires_at,review_revoked_at,review_access_version').eq('review_token_hash',tokenHash(token)).eq('current_revision_id',revision).single();
+  const { data: req }=await db.from('approval_requests').select('id,current_revision_id,review_code_hash,review_expires_at,review_revoked_at,review_access_version').or(`review_token_hash.eq.${tokenHash(token)},review_secondary_token_hash.eq.${tokenHash(token)}`).eq('current_revision_id',revision).single();
   if (!req || !req.review_code_hash || req.review_revoked_at || !req.review_expires_at || new Date(req.review_expires_at).getTime()<=Date.now() || !(await reviewSessionOk(req.id,req.review_access_version))) redirect('/review/invalid');
-  const { error }=await db.rpc('clientproof_decide', { p_request_id:req.id, p_revision_id:revision, p_decision:kind, p_comment:comment||null });
+  const { error }=await db.rpc('clientproof_decide_v2', { p_request_id:req.id, p_revision_id:revision, p_decision:kind, p_comment:comment||null });
   if(error) redirect(`/review/${token}?done=already_recorded`);
   redirect(`/review/${token}?done=${kind}`);
 }

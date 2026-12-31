@@ -4,9 +4,12 @@ alter table public.approval_requests
   add column if not exists review_code_hash text,
   add column if not exists review_expires_at timestamptz,
   add column if not exists review_revoked_at timestamptz,
+  add column if not exists review_secondary_token_hash text,
   add column if not exists review_access_version integer not null default 1;
 create unique index if not exists approval_requests_review_token_unique
   on public.approval_requests(review_token_hash) where review_token_hash is not null;
+create unique index if not exists approval_requests_review_secondary_token_unique
+  on public.approval_requests(review_secondary_token_hash) where review_secondary_token_hash is not null;
 
 create table if not exists public.review_access_attempts (
   id uuid primary key default gen_random_uuid(),
@@ -22,9 +25,8 @@ alter table public.review_access_attempts enable row level security;
 revoke all on public.review_access_attempts from anon, authenticated;
 grant all on public.review_access_attempts to service_role;
 
--- Retire the publication entry point that did not require a review code.
-drop function if exists public.clientproof_publish_request(uuid, uuid, text);
-create or replace function public.clientproof_publish_secure(p_request_id uuid, p_workspace_id uuid, p_token_hash text, p_code_hash text)
+-- Keep the v1 entry point for application instances still serving traffic.
+create or replace function public.clientproof_publish_request_v2(p_request_id uuid, p_workspace_id uuid, p_token_hash text, p_code_hash text)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare req public.approval_requests%rowtype; rev_id uuid; rev_no integer; snap jsonb;
 begin
@@ -50,7 +52,9 @@ returns timestamptz language plpgsql security definer set search_path = public a
 declare expiry timestamptz;
 begin
   if length(coalesce(p_code_hash,'')) < 40 or length(coalesce(p_token_hash,'')) <> 64 then raise exception 'Invalid review credentials'; end if;
-  update public.approval_requests set review_code_hash=p_code_hash, review_token_hash=p_token_hash,
+  update public.approval_requests set review_code_hash=p_code_hash,
+    review_secondary_token_hash=case when review_revoked_at is null and review_token_hash is distinct from p_token_hash then p_token_hash else null end,
+    review_token_hash=case when review_revoked_at is not null or review_token_hash is null then p_token_hash else review_token_hash end,
     review_access_version=review_access_version+1, review_expires_at=now()+interval '30 days', review_revoked_at=null
     where id=p_request_id and workspace_id=p_workspace_id and current_revision_id is not null returning review_expires_at into expiry;
   if not found then raise exception 'Published request not found'; end if;
@@ -79,7 +83,7 @@ begin
   return true;
 end $$;
 
-create or replace function public.clientproof_decide(p_request_id uuid, p_revision_id uuid, p_decision text, p_comment text default null)
+create or replace function public.clientproof_decide_v2(p_request_id uuid, p_revision_id uuid, p_decision text, p_comment text default null)
 returns void language plpgsql security definer set search_path = public as $$
 declare req public.approval_requests%rowtype;
 begin
@@ -93,11 +97,13 @@ begin
   update public.approval_requests set status=p_decision where id=p_request_id and current_revision_id=p_revision_id;
 end $$;
 
-revoke all on function public.clientproof_publish_secure(uuid,uuid,text,text) from public, anon, authenticated;
+revoke all on function public.clientproof_publish_request_v2(uuid,uuid,text,text) from public, anon, authenticated;
+revoke all on function public.clientproof_decide_v2(uuid,uuid,text,text) from public, anon, authenticated;
 revoke all on function public.clientproof_replace_access_code(uuid,uuid,text,text) from public, anon, authenticated;
 revoke all on function public.clientproof_revoke_review_link(uuid,uuid) from public, anon, authenticated;
 revoke all on function public.clientproof_record_code_attempt(uuid,uuid,boolean) from public, anon, authenticated;
-grant execute on function public.clientproof_publish_secure(uuid,uuid,text,text) to service_role;
+grant execute on function public.clientproof_publish_request_v2(uuid,uuid,text,text) to service_role;
+grant execute on function public.clientproof_decide_v2(uuid,uuid,text,text) to service_role;
 grant execute on function public.clientproof_replace_access_code(uuid,uuid,text,text) to service_role;
 grant execute on function public.clientproof_revoke_review_link(uuid,uuid) to service_role;
 grant execute on function public.clientproof_record_code_attempt(uuid,uuid,boolean) to service_role;
